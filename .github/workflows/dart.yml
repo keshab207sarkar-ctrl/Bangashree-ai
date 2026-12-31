@@ -1,5 +1,4 @@
-
-name: Build Bongoshree AI APK
+name: Build Bongoshri APK
 
 on:
   push:
@@ -7,191 +6,132 @@ on:
       - main
   workflow_dispatch:
 
-permissions:
-  contents: read
-
 jobs:
   build:
-    name: Build Android Release APK
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Checkout repository
       - name: Checkout code
         uses: actions/checkout@v4
 
-      # 2. Setup Java
-      - name: Setup Java 17
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
 
-      # 3. Setup Flutter
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.27.1'
-          channel: stable
-          cache: true
+          flutter-version: "3.27.1"
+          channel: "stable"
 
-      # 4. Verify Flutter
-      - name: Check Flutter
+      - name: Generate Android project files
         run: |
-          flutter --version
-          flutter doctor -v
-
-      # 5. Generate Android project files
-      - name: Generate Android project
-        run: |
-          flutter create \
-            --project-name bongoshri_ai \
-            --platforms android \
-            --org com.bongoshri.ai \
-            _flutter_tpl
-
-          rm -rf android
-          cp -r _flutter_tpl/android ./android
+          flutter create --project-name bongoshri_ai --platforms=android --org com.bongoshri.ai _flutter_tpl
+          cp -r _flutter_tpl/android .
           rm -rf _flutter_tpl
 
-      # 6. Configure Android Gradle
-      - name: Configure Android Gradle
+      - name: Update Android Gradle Wrapper, AGP & SDK 36
         run: |
-          python3 - <<'PY'
+          python3 - <<'EOF'
           from pathlib import Path
           import re
 
-          wrapper = Path(
-              "android/gradle/wrapper/gradle-wrapper.properties"
-          )
-
+          wrapper = Path("android/gradle/wrapper/gradle-wrapper.properties")
           if wrapper.exists():
-              content = wrapper.read_text()
-              content = re.sub(
+              w_text = wrapper.read_text(encoding="utf-8")
+              w_text = re.sub(
                   r"distributionUrl=.*",
-                  "distributionUrl=https\\://services.gradle.org/distributions/gradle-8.7-all.zip",
-                  content
+                  r"distributionUrl=https\\://services.gradle.org/distributions/gradle-8.7-all.zip",
+                  w_text,
               )
-              wrapper.write_text(content)
+              wrapper.write_text(w_text, encoding="utf-8")
 
           settings = Path("android/settings.gradle")
-
           if settings.exists():
-              content = settings.read_text()
-
-              content = re.sub(
-                  r'id "com.android.application" version "[^"]+"',
-                  'id "com.android.application" version "8.6.1"',
-                  content
+              s_text = settings.read_text(encoding="utf-8")
+              s_text = re.sub(
+                  r'id\s+["\']com\.android\.application["\']\s+version\s+["\'][^"\']+["\']',
+                  'id "com.android.application" version "8.6.0"',
+                  s_text,
               )
-
-              content = re.sub(
-                  r'id "org.jetbrains.kotlin.android" version "[^"]+"',
+              s_text = re.sub(
+                  r'id\s+["\']org\.jetbrains\.kotlin\.android["\']\s+version\s+["\'][^"\']+["\']',
                   'id "org.jetbrains.kotlin.android" version "2.0.20"',
-                  content
+                  s_text,
               )
-
-              settings.write_text(content)
+              s_text = s_text.replace("com\\.android\\.application", "com.android.application")
+              s_text = s_text.replace("org\\.jetbrains\\.kotlin\\.android", "org.jetbrains.kotlin.android")
+              settings.write_text(s_text, encoding="utf-8")
 
           gradle_props = Path("android/gradle.properties")
+          g_text = gradle_props.read_text(encoding="utf-8") if gradle_props.exists() else ""
+          for line in [
+              "org.gradle.jvmargs=-Xmx4096M -XX:MaxMetaspaceSize=1024m",
+              "android.useAndroidX=true",
+              "android.enableJetifier=true",
+          ]:
+              key = line.split("=")[0]
+              if key not in g_text:
+                  g_text += "\n" + line
+          gradle_props.write_text(g_text.strip() + "\n", encoding="utf-8")
 
-          content = (
-              gradle_props.read_text()
-              if gradle_props.exists() else ""
-          )
+          build_gradle = Path("android/build.gradle")
+          if build_gradle.exists():
+              b_text = build_gradle.read_text(encoding="utf-8")
+              if "subprojects {" not in b_text:
+                  b_text += """
 
-          settings = {
-              "org.gradle.jvmargs": "-Xmx4096M -XX:MaxMetaspaceSize=1024m",
-              "android.useAndroidX": "true",
-              "android.enableJetifier": "true"
+          subprojects {
+              afterEvaluate { project ->
+                  if (project.hasProperty('android')) {
+                      project.android {
+                          compileSdkVersion 36
+                      }
+                  }
+              }
           }
-
-          for key, value in settings.items():
-              pattern = rf"(?m)^{re.escape(key)}=.*$"
-              line = f"{key}={value}"
-
-              if re.search(pattern, content):
-                  content = re.sub(pattern, line, content)
-              else:
-                  content += "\n" + line
-
-          gradle_props.write_text(content.strip() + "\n")
+          """
+                  build_gradle.write_text(b_text, encoding="utf-8")
 
           app_gradle = Path("android/app/build.gradle")
-
           if app_gradle.exists():
-              content = app_gradle.read_text()
+              a_text = app_gradle.read_text(encoding="utf-8")
+              a_text = re.sub(r"compileSdk\s*=?\s*(flutter\.compileSdkVersion|\d+)", "compileSdk = 36", a_text)
+              a_text = re.sub(r"targetSdk\s*=?\s*(flutter\.targetSdkVersion|\d+)", "targetSdk = 36", a_text)
+              a_text = re.sub(r"minSdk\s*=?\s*(flutter\.minSdkVersion|\d+)", "minSdk = 24", a_text)
+              a_text = re.sub(r"compileSdkVersion\s+(flutter\.compileSdkVersion|\d+)", "compileSdkVersion 36", a_text)
+              a_text = re.sub(r"targetSdkVersion\s+(flutter\.targetSdkVersion|\d+)", "targetSdkVersion 36", a_text)
+              a_text = re.sub(r"minSdkVersion\s+(flutter\.minSdkVersion|\d+)", "minSdkVersion 24", a_text)
+              app_gradle.write_text(a_text, encoding="utf-8")
+          EOF
 
-              content = re.sub(
-                  r"compileSdk\s*=?\s*(flutter\.compileSdkVersion|\d+)",
-                  "compileSdk = 35",
-                  content
-              )
-
-              content = re.sub(
-                  r"targetSdk\s*=?\s*(flutter\.targetSdkVersion|\d+)",
-                  "targetSdk = 35",
-                  content
-              )
-
-              content = re.sub(
-                  r"minSdk\s*=?\s*(flutter\.minSdkVersion|\d+)",
-                  "minSdk = 23",
-                  content
-              )
-
-              app_gradle.write_text(content)
-
-          PY
-
-      # 7. Add Android permissions
-      - name: Add Android permissions
+      - name: Add microphone & internet permissions
         run: |
-          python3 - <<'PY'
+          python3 - <<'EOF'
           from pathlib import Path
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          if manifest.exists():
+              text = manifest.read_text(encoding="utf-8")
+              perms = [
+                  '<uses-permission android:name="android.permission.INTERNET"/>',
+                  '<uses-permission android:name="android.permission.RECORD_AUDIO"/>',
+              ]
+              for p in perms:
+                  if p not in text:
+                      text = text.replace("<application", p + "\n    <application", 1)
+              manifest.write_text(text, encoding="utf-8")
+          EOF
 
-          manifest = Path(
-              "android/app/src/main/AndroidManifest.xml"
-          )
-
-          content = manifest.read_text()
-
-          permissions = [
-              '    <uses-permission android:name="android.permission.INTERNET"/>',
-              '    <uses-permission android:name="android.permission.RECORD_AUDIO"/>'
-          ]
-
-          for permission in permissions:
-              if permission not in content:
-                  content = content.replace(
-                      "<application",
-                      permission + "\n    <application",
-                      1
-                  )
-
-          manifest.write_text(content)
-
-          PY
-
-      # 8. Install Flutter dependencies
       - name: Install dependencies
         run: flutter pub get
 
-      # 9. Analyze Flutter project
-      - name: Analyze project
-        run: flutter analyze
-        continue-on-error: true
+      - name: Build APK
+        run: flutter build apk --release
 
-      # 10. Build release APK
-      - name: Build Release APK
-        run: |
-          flutter build apk --release
-
-      # 11. Upload APK
-      - name: Upload APK Artifact
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Bongoshree-AI-Release-APK
+          name: bongoshri-release-apk
           path: build/app/outputs/flutter-apk/app-release.apk
-          if-no-files-found: error
-          retention-days: 30
