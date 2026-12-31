@@ -32,7 +32,7 @@ jobs:
           cp -r _flutter_tpl/android .
           rm -rf _flutter_tpl
 
-      - name: Update Android Gradle Wrapper, AGP & SDK 36
+      - name: Update Android Gradle Wrapper, AGP, Kotlin & SDK 36
         run: |
           python3 - <<'EOF'
           from pathlib import Path
@@ -58,7 +58,7 @@ jobs:
               )
               s_text = re.sub(
                   r'id\s+["\']org\.jetbrains\.kotlin\.android["\']\s+version\s+["\'][^"\']+["\']',
-                  'id "org.jetbrains.kotlin.android" version "2.0.20"',
+                  'id "org.jetbrains.kotlin.android" version "2.2.10"',
                   s_text,
               )
               s_text = s_text.replace("com\\.android\\.application", "com.android.application")
